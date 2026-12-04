@@ -1,0 +1,61 @@
+name: iOS Simulator
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Flutter SDK
+        shell: bash
+        run: |
+          version="$(< .flutter-version)"
+          case "$(uname -m)" in
+            arm64) archive="flutter_macos_arm64" ;;
+            x86_64) archive="flutter_macos" ;;
+            *) echo "Unsupported macOS runner architecture" >&2; exit 1 ;;
+          esac
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/flutter-sdk.zip" \
+            "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/${archive}_${version}-stable.zip"
+          ditto -x -k "$RUNNER_TEMP/flutter-sdk.zip" "$RUNNER_TEMP"
+          printf '%s\n' "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Build for the iOS simulator
+        shell: bash
+        run: |
+          xcodebuild -version
+          flutter --version
+          flutter pub get --enforce-lockfile
+          flutter build ios --simulator --debug --no-pub
+
+      - name: Package and verify the simulator app
+        shell: bash
+        run: |
+          app="build/ios/iphonesimulator/Runner.app"
+          zip="$RUNNER_TEMP/ios-simulator.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
+          check_dir="$(mktemp -d "$RUNNER_TEMP/ios-smoke.XXXXXXXX")"
+          ditto -x -k "$zip" "$check_dir"
+          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$check_dir/Runner.app/Info.plist")"
+          test -f "$check_dir/Runner.app/$executable"
+          test -x "$check_dir/Runner.app/$executable"
+
+      - name: Upload simulator app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-simulator
+          path: ${{ runner.temp }}/ios-simulator.zip
+          if-no-files-found: error
+          compression-level: 0
