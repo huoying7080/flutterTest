@@ -2,6 +2,8 @@ name: iOS Simulator
 
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/headscale-connect]
 
 permissions:
   contents: read
